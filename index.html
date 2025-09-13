@@ -23,7 +23,7 @@
   svg{width:100%;height:auto;display:block;background:var(--card);border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.35)}
   .controls{display:flex;flex-direction:column;align-items:center;gap:8px;width:100%;max-width:560px}
   .row-stop{display:flex;width:100%;padding:0 12px}
-  /* STOP je 35% uži → zauzima 65% širine i centriran */
+  /* STOP je 35% uži → 65% širine i centriran */
   .row-stop .btn{flex:0 0 65%; margin:0 auto;}
   .row-footer{position:fixed;left:0;right:0;bottom:12px;display:flex;gap:10px;justify-content:center;padding:0 16px;pointer-events:none}
   .row-footer .btn{pointer-events:auto;flex:0 1 180px}
@@ -78,10 +78,15 @@
   </div>
 
   <div class="controls">
+    <!-- Rekord: koliko levela prije Game Overa (persistira) -->
     <div id="record" class="record subtle">Record: 0 levels</div>
+
+    <!-- STOP (35% uži → 65% širine; dvostruko viši) -->
     <div class="row-stop">
       <button id="stopBtn" class="btn primary stopBig">STOP</button>
     </div>
+
+    <!-- HUD -->
     <div id="hud" class="hud subtle">Level 1 • Make more than 90% • Outs 0/3</div>
     <div id="result" class="hud"></div>
   </div>
@@ -131,8 +136,7 @@
   const ARC_STROKE = 44; // prije 68
   const BG_STROKE  = 36; // prije 56
   const RSMALL = RBIG - ARC_STROKE; // prstenovi se dodiruju debljinom luka
-
-  // prilagodi bg mali prsten prema novom BG_STROKE
+  // prilagodi BG mali prsten
   document.getElementById('ringSmall').setAttribute('r', String(RBIG - BG_STROKE));
 
   // ---- Util
@@ -141,27 +145,30 @@
   const rad2deg = r => r*180/Math.PI;
   const arcPath = (cx,cy,r,start,end)=>{
     const sx = cx + r*Math.cos(start), sy = cy + r*Math.sin(start);
-    const ex = cx + r*Math.cos(end),   ey = cy + r*Math.sin(end);
+    const ex = cx + r*Math.cos(end),   ey = cy + r*Math.cos ? cy + r*Math.sin(end) : cy + r*Math.sin(end); // safety
     let delta = end - start; delta = ((delta%TAU)+TAU)%TAU;
     const largeArc = delta > Math.PI ? 1 : 0;
     return `M ${sx} ${sy} A ${r} ${r} 0 ${largeArc} 1 ${ex} ${ey}`;
   };
 
-  // ---- Stanje / gameplay (kao prije)
+  // ---- Stanje / gameplay
   let level=1, outs=0, gameOver=false;
   let arcDeg=80;        // oba luka iste širine
   let speedMul=1.0;     // +2% po levelu
   let running=true, last=performance.now();
   let bigAngle=Math.random()*TAU, smallAngle=Math.random()*TAU;
 
-  // Rekord (persistent)
+  // ---- Rekord (persistent): koliko levela si prošao prije Game Overa
   const REC_KEY = 'geoRotate_bestLevels';
   let bestLevels = Number(localStorage.getItem(REC_KEY) || 0);
-  const updateRecordLabel = () => recordEl.textContent = `Record: ${bestLevels} ${bestLevels===1?'level':'levels'}`;
-  function tryUpdateRecordOnGameOver(){
-    const passed = Math.max(0, level - 1);
-    if (passed > bestLevels){
-      bestLevels = passed;
+
+  const updateRecordLabel = () =>
+    recordEl.textContent = `Record: ${bestLevels} ${bestLevels===1?'level':'levels'}`;
+
+  // ažuriraj i spremi ako je veće
+  function updateBest(passedLevels){
+    if (passedLevels > bestLevels){
+      bestLevels = passedLevels;
       localStorage.setItem(REC_KEY, String(bestLevels));
       updateRecordLabel();
     }
@@ -183,7 +190,7 @@
     smallArc.setAttribute('d', arcPath(CX,CY,RSMALL,-s.arcHalf, s.arcHalf));
   }
 
-  // ---- Preklapanje
+  // ---- Preklapanje (ispravno računanje)
   const circularDistance=(a,b)=>{ let d=Math.abs(modTau(a)-modTau(b)); if(d>Math.PI) d=TAU-d; return d; };
   function overlapAngle(centerA, halfA, centerB, halfB){
     const d = circularDistance(centerA, centerB);
@@ -192,7 +199,7 @@
   }
   function percentMatch(){
     const s=state();
-    const ov = overlapAngle(bigAngle, s.arcHalf, -smallAngle, s.arcHalf);
+    const ov = overlapAngle(bigAngle, s.arcHalf, -smallAngle, s.arcHalf); // mali se vizualno okreće s -smallAngle
     const shorter = 2 * s.arcHalf;
     return Math.max(0, Math.min(100, (ov / shorter) * 100));
   }
@@ -259,22 +266,24 @@
 
   function winLevel(){
     level++;
+    updateBest(level - 1);   // rekord osvježi odmah nakon prolaza levela
     outs = 0;
-    arcDeg *= 0.98;
-    speedMul *= 1.02;
+    arcDeg *= 0.98;          // 2% kraći lukovi
+    speedMul *= 1.02;        // 2% brže
     updateHUD();
     setTimeout(()=>{
       bigAngle=Math.random()*TAU; smallAngle=Math.random()*TAU;
       drawArcs(); res.innerHTML=''; running=true;
     }, 850);
   }
+
   function loseTry(){
     outs++;
     updateHUD();
     if (outs >= 3){
       gameOver = true;
       running = false;
-      tryUpdateRecordOnGameOver();
+      updateBest(level - 1); // update i na Game Over
       res.innerHTML = `<span class="badge warn">Game Over</span>`;
     } else {
       countdownRestart(3);
@@ -305,6 +314,7 @@
     bigAngle=Math.random()*TAU; smallAngle=Math.random()*TAU;
     drawArcs(); res.innerHTML=''; pctText.setAttribute('visibility','hidden');
     updateHUD(); running=true;
+    // rekord ostaje (localStorage)
   });
 
   // Info modal
@@ -316,7 +326,7 @@
   sv.addEventListener('pointerdown', (e)=>{ if (e.pointerType === 'touch') stopBtn.click(); });
 
   // Init
-  updateRecordLabel();
+  updateRecordLabel();  // prikaži rekord iz localStorage
   drawArcs();
   updateHUD();
   requestAnimationFrame(loop);
