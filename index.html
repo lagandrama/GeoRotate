@@ -22,8 +22,9 @@
   .stage{width:100%;max-width:560px;margin:6px auto}
   svg{width:100%;height:auto;display:block;background:var(--card);border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.35)}
   .controls{display:flex;flex-direction:column;align-items:center;gap:8px;width:100%;max-width:560px}
-  .row-stop{display:flex;gap:10px;width:100%;padding:0 12px}
-  .row-stop .btn{flex:1}
+  .row-stop{display:flex;width:100%;padding:0 12px}
+  /* STOP je 35% uži → zauzima 65% širine i centriran */
+  .row-stop .btn{flex:0 0 65%; margin:0 auto;}
   .row-footer{position:fixed;left:0;right:0;bottom:12px;display:flex;gap:10px;justify-content:center;padding:0 16px;pointer-events:none}
   .row-footer .btn{pointer-events:auto;flex:0 1 180px}
   .btn{cursor:pointer;border:none;border-radius:14px;padding:12px 16px;font-weight:900;font-size:16px;letter-spacing:.2px;background:#d9d9d9;color:#151515;box-shadow:0 3px 0 rgba(0,0,0,.35)}
@@ -32,13 +33,13 @@
   .btn.stopBig{min-height:96px;font-size:18px}
   .hud{text-align:center;font-weight:800;padding:0 12px}
   .subtle{opacity:.85;font-weight:700;font-size:14px}
-  .record{font-weight:800; text-align:center; padding:0 12px}
   .badge{display:inline-block;margin-top:2px;padding:6px 10px;border-radius:999px;font-weight:800}
   .success{background:var(--ok);color:#041d0f}
   .warn{background:var(--warn);color:#2a1c00}
   .muted{opacity:.75}
-  /* Info button (bottom-right) */
-  .info-btn{position:fixed;right:14px;bottom:14px;width:36px;height:36px;border-radius:50%;border:none;background:#222;color:#fff;font-weight:900;box-shadow:0 3px 0 rgba(0,0,0,.35);pointer-events:auto}
+  .record{font-weight:800;text-align:center;padding:0 12px}
+  /* Info button – gore desno */
+  .info-btn{position:fixed;right:14px;top:14px;width:36px;height:36px;border-radius:50%;border:none;background:#222;color:#fff;font-weight:900;box-shadow:0 3px 0 rgba(0,0,0,.35);pointer-events:auto}
   /* Modal */
   .modal{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center;padding:18px}
   .modal.open{display:flex}
@@ -57,31 +58,30 @@
       <title id="title">Geo Rotate — precision stop</title>
       <desc id="desc">Two concentric arcs rotate in opposite directions. Tap STOP to score alignment.</desc>
 
-      <!-- Pozadinski prstenovi (duplo deblji) -->
+      <!-- Pozadinski prstenovi (35% tanji) -->
       <g id="bg">
-        <circle id="ringBig"   cx="400" cy="400" r="300" fill="none" stroke="#2a2d33" stroke-width="56"></circle>
-        <circle id="ringSmall" cx="400" cy="400" r="244" fill="none" stroke="#2a2d33" stroke-width="56"></circle>
+        <!-- BG_STROKE = 36 (prije 56) -->
+        <circle id="ringBig"   cx="400" cy="400" r="300" fill="none" stroke="#2a2d33" stroke-width="36"></circle>
+        <circle id="ringSmall" cx="400" cy="400" r="264" fill="none" stroke="#2a2d33" stroke-width="36"></circle>
       </g>
 
-      <!-- Rotirajući lukovi (duplo deblji) -->
-      <g id="bigG"><path id="bigArc" fill="none" stroke="#4dd2ff" stroke-linecap="round" stroke-width="68"></path></g>
-      <g id="smallG"><path id="smallArc" fill="none" stroke="#ff3b3b" stroke-linecap="round" stroke-width="68"></path></g>
+      <!-- Rotirajući lukovi (35% tanji) -->
+      <!-- ARC_STROKE = 44 (prije 68) -->
+      <g id="bigG"><path id="bigArc" fill="none" stroke="#4dd2ff" stroke-linecap="round" stroke-width="44"></path></g>
+      <g id="smallG"><path id="smallArc" fill="none" stroke="#ff3b3b" stroke-linecap="round" stroke-width="44"></path></g>
 
-      <!-- Tekst u središtu (prikazuje se tek na STOP) -->
+      <!-- Postotak (vidljiv tek na STOP) -->
       <g id="readout" font-family="system-ui,Segoe UI,Roboto,Arial" font-weight="900" text-anchor="middle" fill="#e6e6e6">
         <text id="pct" x="400" y="410" font-size="54" visibility="hidden">0%</text>
       </g>
     </svg>
   </div>
 
-  <!-- STOP (veliki) -->
   <div class="controls">
-    <div id="record" class="record subtle">Session record: –</div>
-
+    <div id="record" class="record subtle">Record: 0 levels</div>
     <div class="row-stop">
       <button id="stopBtn" class="btn primary stopBig">STOP</button>
     </div>
-
     <div id="hud" class="hud subtle">Level 1 • Make more than 90% • Outs 0/3</div>
     <div id="result" class="hud"></div>
   </div>
@@ -93,7 +93,7 @@
   <button id="resetBtn" class="btn small">RESET</button>
 </div>
 
-<!-- Info gumb -->
+<!-- Info gumb (gore desno) -->
 <button id="infoBtn" class="info-btn">i</button>
 
 <!-- Modal: Rules -->
@@ -126,9 +126,14 @@
   const modal = document.getElementById('modal');
   const closeInfo = document.getElementById('closeInfo');
 
-  // ---- Geometrija (duplo deblje)
-  const CX=400, CY=400, RBIG=300, STROKE=68;
-  const RSMALL = RBIG - STROKE; // prstenovi se dodiruju
+  // ---- Geometrija (35% tanje linije)
+  const CX=400, CY=400, RBIG=300;
+  const ARC_STROKE = 44; // prije 68
+  const BG_STROKE  = 36; // prije 56
+  const RSMALL = RBIG - ARC_STROKE; // prstenovi se dodiruju debljinom luka
+
+  // prilagodi bg mali prsten prema novom BG_STROKE
+  document.getElementById('ringSmall').setAttribute('r', String(RBIG - BG_STROKE));
 
   // ---- Util
   const TAU = Math.PI*2;
@@ -142,15 +147,25 @@
     return `M ${sx} ${sy} A ${r} ${r} 0 ${largeArc} 1 ${ex} ${ey}`;
   };
 
-  // ---- Stanje
+  // ---- Stanje / gameplay (kao prije)
   let level=1, outs=0, gameOver=false;
   let arcDeg=80;        // oba luka iste širine
   let speedMul=1.0;     // +2% po levelu
   let running=true, last=performance.now();
   let bigAngle=Math.random()*TAU, smallAngle=Math.random()*TAU;
 
-  // session records per level (max % seen)
-  const sessionBest = new Map(); // level -> bestPercent
+  // Rekord (persistent)
+  const REC_KEY = 'geoRotate_bestLevels';
+  let bestLevels = Number(localStorage.getItem(REC_KEY) || 0);
+  const updateRecordLabel = () => recordEl.textContent = `Record: ${bestLevels} ${bestLevels===1?'level':'levels'}`;
+  function tryUpdateRecordOnGameOver(){
+    const passed = Math.max(0, level - 1);
+    if (passed > bestLevels){
+      bestLevels = passed;
+      localStorage.setItem(REC_KEY, String(bestLevels));
+      updateRecordLabel();
+    }
+  }
 
   function state(){
     return {
@@ -162,11 +177,13 @@
 
   function drawArcs(){
     const s=state();
+    bigArc.setAttribute('stroke-width', ARC_STROKE);
+    smallArc.setAttribute('stroke-width', ARC_STROKE);
     bigArc.setAttribute('d', arcPath(CX,CY,RBIG,   -s.arcHalf, s.arcHalf));
     smallArc.setAttribute('d', arcPath(CX,CY,RSMALL,-s.arcHalf, s.arcHalf));
   }
 
-  // ---- Preklapanje i točnost (ispravna matematika)
+  // ---- Preklapanje
   const circularDistance=(a,b)=>{ let d=Math.abs(modTau(a)-modTau(b)); if(d>Math.PI) d=TAU-d; return d; };
   function overlapAngle(centerA, halfA, centerB, halfB){
     const d = circularDistance(centerA, centerB);
@@ -180,18 +197,11 @@
     return Math.max(0, Math.min(100, (ov / shorter) * 100));
   }
 
-  // ---- HUD / Record
+  // ---- HUD
   function updateHUD(){
     hud.textContent = gameOver
       ? `GAME OVER • Level ${level} • Outs ${outs}/3`
       : `Level ${level} • Make more than 90% • Outs ${outs}/3`;
-  }
-  function updateRecordLabel(){
-    if (sessionBest.size === 0){ recordEl.textContent = 'Session record: –'; return; }
-    const parts = [...sessionBest.entries()]
-      .sort((a,b)=>a[0]-b[0])
-      .map(([lvl,val])=>`L${lvl}: ${val.toFixed(1)}%`);
-    recordEl.textContent = `Session record: ${parts.join('  |  ')}`;
   }
 
   // ---- Render/loop
@@ -200,7 +210,6 @@
     smallG.setAttribute('transform', `rotate(${rad2deg(-smallAngle)} ${CX} ${CY})`);
     if (running) pctText.setAttribute('visibility','hidden');
   }
-
   function loop(ts){
     const dt=(ts-last)/1000; last=ts;
     if (running){
@@ -233,11 +242,7 @@
   // ---- Ishodi
   function showResult(){
     const p=percentMatch();
-    // update session record for current level
-    sessionBest.set(level, Math.max(sessionBest.get(level)||0, p));
-    updateRecordLabel();
-
-    const win = p >= 90;     // Make more than 90%
+    const win = p >= 90;
     const perfect = p >= 99.8;
 
     pctText.textContent = `${p.toFixed(1)}%`;
@@ -254,22 +259,22 @@
 
   function winLevel(){
     level++;
-    outs = 0;               // reset Outs on level up
-    arcDeg *= 0.98;         // 2% shorter arcs
-    speedMul *= 1.02;       // 2% faster
+    outs = 0;
+    arcDeg *= 0.98;
+    speedMul *= 1.02;
     updateHUD();
     setTimeout(()=>{
       bigAngle=Math.random()*TAU; smallAngle=Math.random()*TAU;
       drawArcs(); res.innerHTML=''; running=true;
     }, 850);
   }
-
   function loseTry(){
     outs++;
     updateHUD();
     if (outs >= 3){
       gameOver = true;
       running = false;
+      tryUpdateRecordOnGameOver();
       res.innerHTML = `<span class="badge warn">Game Over</span>`;
     } else {
       countdownRestart(3);
@@ -287,40 +292,37 @@
     const {win} = showResult();
     if (win) winLevel();
     else loseTry();
-  }, {passive:true});
+  });
 
   startBtn.addEventListener('click', ()=>{
     if (gameOver) return;
     res.innerHTML=''; pctText.setAttribute('visibility','hidden');
     running=true;
-  }, {passive:true});
+  });
 
   resetBtn.addEventListener('click', ()=>{
     level=1; outs=0; gameOver=false; arcDeg=80; speedMul=1.0;
     bigAngle=Math.random()*TAU; smallAngle=Math.random()*TAU;
     drawArcs(); res.innerHTML=''; pctText.setAttribute('visibility','hidden');
     updateHUD(); running=true;
-  }, {passive:true});
+  });
 
   // Info modal
   infoBtn.addEventListener('click', ()=> modal.classList.add('open'));
   closeInfo.addEventListener('click', ()=> modal.classList.remove('open'));
   modal.addEventListener('click', (e)=>{ if(e.target===modal) modal.classList.remove('open'); });
 
-  // Tap bilo gdje po SVG-u = STOP (na mobitelu)
+  // Tap po SVG-u = STOP (na mobitelu)
   sv.addEventListener('pointerdown', (e)=>{ if (e.pointerType === 'touch') stopBtn.click(); });
 
-  // ---- Init
+  // Init
+  updateRecordLabel();
   drawArcs();
   updateHUD();
-  updateRecordLabel();
   requestAnimationFrame(loop);
 
-  // PWA SW
   if ('serviceWorker' in navigator) {
-    window.addEventListener('load', async () => {
-      try { await navigator.serviceWorker.register('./sw.js'); } catch(e){}
-    });
+    window.addEventListener('load', async () => { try { await navigator.serviceWorker.register('./sw.js'); } catch(e){} });
   }
 })();
 </script>
