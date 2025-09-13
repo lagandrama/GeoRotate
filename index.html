@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="hr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Geo Rotate — SVG (PWA)</title>
+
+<!-- PWA -->
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#0e0f12">
+<link rel="apple-touch-icon" href="./icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+<style>
+  :root{
+    --bg:#0e0f12; --fg:#e6e6e6; --accent:#ff3b3b; --accent2:#4dd2ff; --ok:#25d366; --warn:#ffb020;
+  }
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:system-ui,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+  .wrap{display:flex;flex-direction:column;min-height:100dvh;align-items:center;gap:14px}
+  .stage{width:100%;max-width:560px;margin:10px auto}
+  svg{width:100%;height:auto;display:block;background:#101214;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.35)}
+  .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;padding:2px 10px 12px}
+  button{flex:1 1 120px;min-height:48px;touch-action:manipulation;border:none;border-radius:12px;padding:12px 16px;font-weight:800;font-size:16px;letter-spacing:.2px;background:var(--fg);color:#111}
+  button.primary{background:var(--accent);color:#fff}
+  .hud{text-align:center;font-weight:700;padding:0 12px}
+  .badge{display:inline-block;margin-top:2px;padding:6px 10px;border-radius:999px;font-weight:800}
+  .success{background:var(--ok);color:#041d0f}
+  .warn{background:var(--warn);color:#2a1c00}
+  .muted{opacity:.75}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="stage" aria-label="Rotirajući krugovi">
+    <svg id="sv" viewBox="0 0 800 800" role="img" aria-labelledby="title desc">
+      <title id="title">Geo Rotate — precizno poravnanje lukova</title>
+      <desc id="desc">Dva koncentrična luka rotiraju se u suprotnim smjerovima. Stisni STOP za bodovanje preklapanja.</desc>
+
+      <!-- Pozadinski prstenovi -->
+      <g id="bg">
+        <circle id="ringBig"   cx="400" cy="400" r="300" fill="none" stroke="#242628" stroke-width="28"></circle>
+        <circle id="ringSmall" cx="400" cy="400" r="266" fill="none" stroke="#242628" stroke-width="28"></circle>
+      </g>
+
+      <!-- Rotirajući lukovi -->
+      <g id="bigG"><path id="bigArc" fill="none" stroke="#4dd2ff" stroke-linecap="round" stroke-width="34"></path></g>
+      <g id="smallG"><path id="smallArc" fill="none" stroke="#ff3b3b" stroke-linecap="round" stroke-width="34"></path></g>
+
+      <!-- Tekst sloj -->
+      <g id="readout" font-family="system-ui,Segoe UI,Roboto,Arial" font-weight="800" text-anchor="middle" fill="#e6e6e6">
+        <text id="pct" x="400" y="408" font-size="52" visibility="hidden">0%</text>
+        <text id="countdown" x="400" y="460" font-size="36" class="muted"></text>
+        <text id="lives" x="400" y="742" font-size="22" class="muted"></text>
+      </g>
+    </svg>
+  </div>
+
+  <div class="row">
+    <button id="stopBtn" class="primary">STOP</button>
+    <button id="startBtn">START</button>
+    <button id="resetBtn">RESET</button>
+  </div>
+
+  <div id="hud" class="hud"></div>
+  <div id="result" class="hud"></div>
+</div>
+
+<script>
+(()=> {
+  // ---- Elementi
+  const sv = document.getElementById('sv');
+  const bigG = document.getElementById('bigG');
+  const smallG = document.getElementById('smallG');
+  const bigArc = document.getElementById('bigArc');
+  const smallArc = document.getElementById('smallArc');
+
+  const pctText = document.getElementById('pct');
+  const cdText = document.getElementById('countdown');
+  const livesText = document.getElementById('lives');
+  const hud = document.getElementById('hud');
+  const res = document.getElementById('result');
+
+  // ---- Geometrija krugova
+  const CX=400, CY=400, RBIG=300, STROKE=34;
+  const RSMALL = RBIG - STROKE; // dodir prstena
+
+  // ---- Util
+  const TAU = Math.PI*2;
+  const modTau = x => { x%=TAU; if(x<0) x+=TAU; return x; };
+  const rad2deg = r => r*180/Math.PI;
+  const arcPath = (cx,cy,r,start,end)=>{
+    const sx = cx + r*Math.cos(start), sy = cy + r*Math.sin(start);
+    const ex = cx + r*Math.cos(end),   ey = cy + r*Math.sin(end);
+    let delta = end - start; delta = ((delta%TAU)+TAU)%TAU;
+    const largeArc = delta > Math.PI ? 1 : 0;
+    return `M ${sx} ${sy} A ${r} ${r} 0 ${largeArc} 1 ${ex} ${ey}`;
+  };
+
+  // ---- Stanje igre
+  let level=1, misses=0, gameOver=false;
+  let arcDeg=80;        // oba luka iste širine
+  let speedMul=1.0;     // +2% po levelu
+  let running=true, last=performance.now();
+  let bigAngle=Math.random()*TAU, smallAngle=Math.random()*TAU;
+
+  function state(){
+    return {
+      arcHalf:(arcDeg*Math.PI/180)/2,
+      bigSpeed: 1.5 * speedMul,
+      smallSpeed: 1.9 * speedMul
+    };
+  }
+
+  function drawArcs(){
+    const s=state();
+    bigArc.setAttribute('d', arcPath(CX,CY,RBIG,   -s.arcHalf, s.arcHalf));
+    smallArc.setAttribute('d', arcPath(CX,CY,RSMALL,-s.arcHalf, s.arcHalf));
+  }
+
+  // ---- Preklapanje i točnost (ISPRAVKE)
+  const circularDistance=(a,b)=>{ let d=Math.abs(modTau(a)-modTau(b)); if(d>Math.PI) d=TAU-d; return d; };
+
+  // ispravno: sirovi preklop je (halfA+halfB)-d, bez *2; zatim se stegne na duljinu manjeg luka
+  function overlapAngle(centerA, halfA, centerB, halfB){
+    const d = circularDistance(centerA, centerB);
+    const raw = (halfA + halfB) - d;
+    return Math.max(0, Math.min(2 * Math.min(halfA, halfB), raw));
+  }
+
+  function percentMatch(){
+    const s=state();
+    // VIZUALNO mali luk se okreće s -smallAngle → tako i mjerimo
+    const ov = overlapAngle(bigAngle, s.arcHalf, -smallAngle, s.arcHalf);
+    const shorter = 2 * s.arcHalf; // lukovi su jednaki
+    return Math.max(0, Math.min(100, (ov / shorter) * 100));
+  }
+
+  // ---- HUD
+  function updateHUD(){
+    hud.textContent = gameOver
+      ? `GAME OVER • Level ${level} • Promašaji ${misses}/3`
+      : `Level ${level} • Cilj ≥90% • Promašaji ${misses}/3`;
+    livesText.textContent = gameOver ? '' : `Lives: ${3-misses}`;
+  }
+
+  // ---- Render/loop
+  function render(){
+    bigG.setAttribute('transform', `rotate(${rad2deg(bigAngle)} ${CX} ${CY})`);
+    smallG.setAttribute('transform', `rotate(${rad2deg(-smallAngle)} ${CX} ${CY})`);
+    if (running) pctText.setAttribute('visibility','hidden');
+  }
+
+  function loop(ts){
+    const dt=(ts-last)/1000; last=ts;
+    if (running){
+      const s=state();
+      bigAngle=modTau(bigAngle + s.bigSpeed*dt);
+      smallAngle=modTau(smallAngle + s.smallSpeed*dt);
+    }
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // ---- Restart s odbrojavanjem
+  function countdownRestart(sec=3){
+    let n=sec;
+    cdText.textContent = `Restart za ${n}…`;
+    const t = setInterval(()=>{
+      n--;
+      if (n>0) cdText.textContent = `Restart za ${n}…`;
+      else {
+        clearInterval(t);
+        cdText.textContent = '';
+        if (!gameOver){
+          bigAngle=Math.random()*TAU; smallAngle=Math.random()*TAU;
+          drawArcs(); res.innerHTML=''; running=true;
+        }
+      }
+    }, 1000);
+  }
+
+  // ---- Ishodi
+  function showResult(){
+    const p=percentMatch();
+    const win = p >= 90;     // dopušteno mimoilaženje do 10%
+    const perfect = p >= 99.8;
+
+    pctText.textContent = `${p.toFixed(1)}%`;
+    pctText.setAttribute('visibility','visible');
+
+    let html = `<span class="badge ${win?'success':'warn'}">${p.toFixed(1)}%</span>`;
+    if (perfect) html += ` • <span class="badge success">100% achievement</span>`;
+    else if (win) html += ` • Prolaz ≥90%`;
+    else html += ` • Promašaj (cilj ≥90%)`;
+    res.innerHTML = html;
+
+    return {win};
+  }
+
+  function winLevel(){
+    // sljedeći level: reset promašaja, -2% duljine, +2% brzine
+    level++;
+    misses = 0;
+    arcDeg *= 0.98;
+    speedMul *= 1.02;
+
+    updateHUD();
+    setTimeout(()=>{
+      bigAngle=Math.random()*TAU; smallAngle=Math.random()*TAU;
+      drawArcs(); res.innerHTML=''; running=true;
+    }, 850);
+  }
+
+  function loseTry(){
+    misses++;
+    updateHUD();
+    if (misses >= 3){
+      gameOver = true;
+      running = false;
+      res.innerHTML = `<span class="badge warn">Game Over</span>`;
+    } else {
+      countdownRestart(3);
+    }
+  }
+
+  // ---- Kontrole
+  const stopBtn = document.getElementById('stopBtn');
+  const startBtn = document.getElementById('startBtn');
+  const resetBtn = document.getElementById('resetBtn');
+
+  stopBtn.addEventListener('click', ()=>{
+    if (!running || gameOver) return;
+    running=false;
+    const {win} = showResult();
+    if (win) winLevel();
+    else loseTry();
+  }, {passive:true});
+
+  startBtn.addEventListener('click', ()=>{
+    if (gameOver) return;
+    res.innerHTML=''; pctText.setAttribute('visibility','hidden'); cdText.textContent='';
+    running=true;
+  }, {passive:true});
+
+  resetBtn.addEventListener('click', ()=>{
+    level=1; misses=0; gameOver=false; arcDeg=80; speedMul=1.0;
+    updateHUD();
+    bigAngle=Math.random()*TAU; smallAngle=Math.random()*TAU;
+    drawArcs(); res.innerHTML=''; pctText.setAttribute('visibility','hidden'); cdText.textContent='';
+    running=true;
+  }, {passive:true});
+
+  // Tap po SVG-u = STOP (na mobitelu)
+  sv.addEventListener('pointerdown', (e)=>{ if (e.pointerType === 'touch') stopBtn.click(); });
+
+  // ---- Init
+  drawArcs();
+  updateHUD();
+  requestAnimationFrame(loop);
+
+  // PWA SW
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', async () => {
+      try { await navigator.serviceWorker.register('./sw.js'); } catch(e){}
+    });
+  }
+})();
+</script>
+</body>
+</html>
